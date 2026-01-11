@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Visual Epi Curve Challenge</title>
+    <style>
+        :root {
+            --primary: #2c3e50;
+            --accent: #e74c3c;
+            --bg: #ecf0f1;
+            --card-bg: #ffffff;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: #333;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .quiz-container {
+            max-width: 700px;
+            width: 100%;
+            background: var(--card-bg);
+            border-radius: 15px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            padding: 30px;
+            text-align: center;
+        }
+
+        h1 { margin-bottom: 10px; color: var(--primary); }
+        .subtitle { color: #7f8c8d; margin-bottom: 30px; }
+
+        /* Chart Area */
+        .chart-container {
+            height: 250px;
+            background: #f9f9f9;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            margin: 20px 0;
+            position: relative;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            overflow: hidden;
+            padding-bottom: 20px; /* Axis space */
+        }
+        
+        .axis-label-x {
+            position: absolute;
+            bottom: 5px;
+            width: 100%;
+            text-align: center;
+            font-size: 0.8rem;
+            color: #666;
+            font-weight: bold;
+        }
+
+        .axis-label-y {
+            position: absolute;
+            left: 5px;
+            top: 50%;
+            transform: rotate(-90deg);
+            font-size: 0.8rem;
+            color: #666;
+            font-weight: bold;
+        }
+
+        /* SVG Styling */
+        svg {
+            width: 100%;
+            height: 100%;
+        }
+        
+        .bar { fill: #3498db; stroke: #2980b9; stroke-width: 1; }
+        .bar:hover { fill: #e74c3c; }
+
+        /* Options */
+        .options-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            margin-top: 20px;
+        }
+
+        .btn {
+            background: white;
+            border: 2px solid #bdc3c7;
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: all 0.2s;
+            color: var(--primary);
+            font-weight: 600;
+        }
+
+        .btn:hover:not(:disabled) {
+            border-color: var(--primary);
+            background: #f4f6f7;
+        }
+
+        .btn.correct { background: #d4edda; border-color: #27ae60; color: #155724; }
+        .btn.wrong { background: #fadbd8; border-color: #c0392b; color: #721c24; }
+
+        .feedback {
+            margin-top: 20px;
+            padding: 15px;
+            background: #eee;
+            border-radius: 8px;
+            display: none;
+        }
+
+        .next-btn {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            border-radius: 25px;
+            margin-top: 20px;
+            cursor: pointer;
+            display: none;
+        }
+
+        .score-board { margin-top: 20px; font-weight: bold; color: #7f8c8d; }
+
+    </style>
+</head>
+<body>
+
+<div class="quiz-container">
+    <h1>Visual Epidemiology Challenge</h1>
+    <div class="subtitle">Identify the Outbreak Source from the Curve</div>
+
+    <div id="game-area">
+        <div class="score-board">Question <span id="q-num">1</span> / 5</div>
+        
+        <div class="chart-container" id="chart-canvas"></div>
+        
+        <div id="question-text" style="font-size: 1.2rem; font-weight: bold; margin-bottom: 15px;">
+            What type of outbreak source does this curve suggest?
+        </div>
+
+        <div class="options-grid" id="options-area"></div>
+        <div class="feedback" id="feedback"></div>
+        <button class="next-btn" id="next-btn" onclick="nextQ()">Next Curve</button>
+    </div>
+
+    <div id="end-screen" style="display:none;">
+        <h2>Analysis Complete!</h2>
+        <p>You have reviewed all the charts.</p>
+        <div style="font-size: 3rem; margin: 20px; color: var(--primary);" id="final-score"></div>
+        <button class="next-btn" style="display:inline-block" onclick="location.reload()">Restart</button>
+    </div>
+</div>
+
+<script>
+    // --- SVG DRAWING FUNCTIONS ---
+    
+    // 1. Point Source: Sharp spike, log-normal
+    const svgPoint = `
+    <svg viewBox="0 0 100 50" preserveAspectRatio="none">
+        <rect x="10" y="48" width="4" height="2" class="bar"/>
+        <rect x="15" y="45" width="4" height="5" class="bar"/>
+        <rect x="20" y="30" width="4" height="20" class="bar"/>
+        <rect x="25" y="10" width="4" height="40" class="bar"/>
+        <rect x="30" y="5" width="4" height="45" class="bar"/>
+        <rect x="35" y="15" width="4" height="35" class="bar"/>
+        <rect x="40" y="25" width="4" height="25" class="bar"/>
+        <rect x="45" y="35" width="4" height="15" class="bar"/>
+        <rect x="50" y="42" width="4" height="8" class="bar"/>
+        <rect x="55" y="46" width="4" height="4" class="bar"/>
+        </svg>`;
+
+    // 2. Continuous Common Source: Plateau
+    const svgContinuous = `
+    <svg viewBox="0 0 100 50" preserveAspectRatio="none">
+        <rect x="5" y="48" width="4" height="2" class="bar"/>
+        <rect x="10" y="35" width="4" height="15" class="bar"/>
+        <rect x="15" y="15" width="4" height="35" class="bar"/>
+        <rect x="20" y="12" width="4" height="38" class="bar"/>
+        <rect x="25" y="14" width="4" height="36" class="bar"/>
+        <rect x="30" y="12" width="4" height="38" class="bar"/>
+        <rect x="35" y="15" width="4" height="35" class="bar"/>
+        <rect x="40" y="13" width="4" height="37" class="bar"/>
+        <rect x="45" y="14" width="4" height="36" class="bar"/>
+        <rect x="50" y="12" width="4" height="38" class="bar"/>
+        <rect x="55" y="15" width="4" height="35" class="bar"/>
+        <rect x="60" y="13" width="4" height="37" class="bar"/>
+        <rect x="65" y="15" width="4" height="35" class="bar"/>
+        <rect x="70" y="30" width="4" height="20" class="bar"/>
+        <rect x="75" y="45" width="4" height="5" class="bar"/>
+    </svg>`;
+
+    // 3. Propagated: Waves getting bigger
+    const svgPropagated = `
+    <svg viewBox="0 0 100 50" preserveAspectRatio="none">
+        <rect x="5" y="45" width="3" height="5" class="bar"/>
+        
+        <rect x="20" y="40" width="3" height="10" class="bar"/>
+        <rect x="24" y="35" width="3" height="15" class="bar"/>
+        <rect x="28" y="38" width="3" height="12" class="bar"/>
+
+        <rect x="45" y="30" width="3" height="20" class="bar"/>
+        <rect x="49" y="20" width="3" height="30" class="bar"/>
+        <rect x="53" y="15" width="3" height="35" class="bar"/>
+        <rect x="57" y="18" width="3" height="32" class="bar"/>
+        <rect x="61" y="25" width="3" height="25" class="bar"/>
+        
+        <rect x="80" y="10" width="3" height="40" class="bar"/>
+        <rect x="84" y="5" width="3" height="45" class="bar"/>
+        <rect x="88" y="8" width="3" height="42" class="bar"/>
+    </svg>`;
+
+    // 4. Intermittent: Irregular spikes
+    const svgIntermittent = `
+    <svg viewBox="0 0 100 50" preserveAspectRatio="none">
+        <rect x="10" y="30" width="4" height="20" class="bar"/>
+        <rect x="15" y="35" width="4" height="15" class="bar"/>
+        
+        <rect x="40" y="25" width="4" height="25" class="bar"/>
+        <rect x="45" y="20" width="4" height="30" class="bar"/>
+        
+        <rect x="70" y="35" width="4" height="15" class="bar"/>
+        <rect x="75" y="40" width="4" height="10" class="bar"/>
+    </svg>`;
+
+    // 5. Mixed: Point Source -> Propagated
+    const svgMixed = `
+    <svg viewBox="0 0 100 50" preserveAspectRatio="none">
+        <rect x="10" y="20" width="4" height="30" class="bar"/>
+        <rect x="15" y="10" width="4" height="40" class="bar"/>
+        <rect x="20" y="15" width="4" height="35" class="bar"/>
+        <rect x="25" y="30" width="4" height="20" class="bar"/>
+
+        <rect x="45" y="35" width="4" height="15" class="bar"/>
+        <rect x="50" y="30" width="4" height="20" class="bar"/>
+        <rect x="55" y="32" width="4" height="18" class="bar"/>
+        
+        <rect x="75" y="38" width="4" height="12" class="bar"/>
+        <rect x="80" y="35" width="4" height="15" class="bar"/>
+    </svg>`;
+
+
+    // --- QUIZ DATA ---
+    const questions = [
+        {
+            svg: svgPoint,
+            correct: "Point Source",
+            desc: "Correct! Note the sharp upward slope and gradual decline. This indicates a single exposure event (like a potluck).",
+            options: ["Propagated", "Point Source", "Continuous", "Intermittent"]
+        },
+        {
+            svg: svgContinuous,
+            correct: "Continuous Common Source",
+            desc: "Correct! The plateau shape indicates the source is ongoing (like a leak) and hasn't been stopped yet.",
+            options: ["Point Source", "Intermittent", "Continuous Common Source", "Mixed"]
+        },
+        {
+            svg: svgPropagated,
+            correct: "Propagated (Person-to-Person)",
+            desc: "Correct! The distinct waves, separated by incubation periods and growing larger, indicate person-to-person spread.",
+            options: ["Continuous", "Point Source", "Propagated (Person-to-Person)", "Intermittent"]
+        },
+        {
+            svg: svgIntermittent,
+            correct: "Intermittent Common Source",
+            desc: "Correct! The irregular peaks with clear gaps indicate the exposure is happening sporadically.",
+            options: ["Mixed", "Intermittent Common Source", "Propagated", "Continuous"]
+        },
+        {
+            svg: svgMixed,
+            correct: "Mixed Epidemic",
+            desc: "Correct! You can see the initial common source spike followed by secondary waves of transmission.",
+            options: ["Point Source", "Mixed Epidemic", "Continuous", "Propagated"]
+        }
+    ];
+
+    let qIdx = 0;
+    let score = 0;
+
+    function loadQ() {
+        const q = questions[qIdx];
+        
+        // Render Chart
+        document.getElementById('chart-canvas').innerHTML = q.svg + 
+            `<div class="axis-label-x">Time</div><div class="axis-label-y">Cases</div>`;
+        
+        // Reset UI
+        document.getElementById('feedback').style.display = 'none';
+        document.getElementById('next-btn').style.display = 'none';
+        document.getElementById('q-num').innerText = qIdx + 1;
+
+        // Render Options
+        const optsDiv = document.getElementById('options-area');
+        optsDiv.innerHTML = '';
+        
+        // Shuffle options
+        let opts = [...q.options].sort(() => Math.random() - 0.5);
+        
+        opts.forEach(opt => {
+            let btn = document.createElement('button');
+            btn.className = 'btn';
+            btn.innerText = opt;
+            btn.onclick = () => check(btn, opt, q);
+            optsDiv.appendChild(btn);
+        });
+    }
+
+    function check(btn, selected, q) {
+        let allBtns = document.querySelectorAll('.btn');
+        allBtns.forEach(b => b.disabled = true);
+
+        const fb = document.getElementById('feedback');
+        
+        if (selected === q.correct) {
+            score++;
+            btn.classList.add('correct');
+            fb.innerHTML = `<strong>✅ Excellent!</strong> ${q.desc}`;
+            fb.style.background = '#d4edda';
+            fb.style.color = '#155724';
+        } else {
+            btn.classList.add('wrong');
+            fb.innerHTML = `<strong>❌ Incorrect.</strong> This is a <strong>${q.correct}</strong> curve. Look at the shape again.`;
+            fb.style.background = '#fadbd8';
+            fb.style.color = '#721c24';
+            
+            // Show right answer
+            allBtns.forEach(b => {
+                if(b.innerText === q.correct) b.classList.add('correct');
+            });
+        }
+        
+        fb.style.display = 'block';
+        document.getElementById('next-btn').style.display = 'inline-block';
+    }
+
+    function nextQ() {
+        qIdx++;
+        if (qIdx < questions.length) {
+            loadQ();
+        } else {
+            document.getElementById('game-area').style.display = 'none';
+            document.getElementById('end-screen').style.display = 'block';
+            document.getElementById('final-score').innerText = `${score} / 5`;
+        }
+    }
+
+    // Start
+    loadQ();
+
+</script>
+
+</body>
+</html>
